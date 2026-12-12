@@ -2,6 +2,7 @@ const Report = require('../models/report.js');
 const Holiday = require('../models/holiday.js');
 const Leave = require('../models/leave.js');
 const Task = require('../models/task.js');
+const Employee = require('../models/employee.js');
 
 class AttendanceController {
   static getAttendanceForMonth = async (req, res) => {
@@ -19,6 +20,11 @@ class AttendanceController {
     const endDate = new Date(Date.UTC(intYear, intMonth, 0, 23, 59, 59, 999));
 
     try {
+      const employee = await Employee.findById(employeeId).select('joiningDate createdAt');
+      const employmentStartDate = employee?.joiningDate || employee?.createdAt;
+      const joiningDate = employmentStartDate ? new Date(employmentStartDate) : null;
+      joiningDate?.setUTCHours(0, 0, 0, 0);
+
       const reports = await Report.find({ employee: employeeId, reportDate: { $gte: startDate, $lte: endDate }, status: 'Submitted' });
       const holidays = await Holiday.find({ date: { $gte: startDate, $lte: endDate } });
       const leaves = await Leave.find({ employee: employeeId, date: { $gte: startDate, $lte: endDate } });
@@ -81,7 +87,9 @@ class AttendanceController {
         const dayOfWeek = d.getUTCDay(); // 0 for Sunday
         let status = 'Future';
 
-        if (d <= today) {
+        if (joiningDate && d < joiningDate) {
+          status = 'Not Employed';
+        } else if (d <= today) {
           // Priority 1: Holidays and Sundays
           if (dayOfWeek === 0) {
             status = 'Holiday';
@@ -104,9 +112,8 @@ class AttendanceController {
                 status = 'Pending';
               }
             } else {
-              // No task was assigned/active on this day.
-              // Automatically mark as Present.
-              status = 'Present';
+              // No task was assigned/active and no report was submitted.
+              status = 'Absent';
             }
           }
         }

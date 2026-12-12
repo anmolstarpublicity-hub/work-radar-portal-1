@@ -84,6 +84,16 @@ label {
     animation: pulse-slow 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
 
+  .daily-report-alert-blink {
+    animation: daily-report-alert-blink 1.5s ease-in-out infinite;
+  }
+
+  @keyframes daily-report-alert-blink {
+    50% {
+      opacity: 0.6;
+    }
+  }
+
   @keyframes pulse-slow {
     50% {
       opacity: 0.5;
@@ -99,6 +109,12 @@ label {
       opacity: 1;
       transform: translateY(0);
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .daily-report-alert-blink {
+    animation: none;
   }
 }
 
@@ -329,6 +345,13 @@ table td {
   @apply text-red-700 dark:text-red-400;
 }
 
+.custom-calendar .not-employed-tile {
+  @apply bg-slate-50 dark:bg-slate-800/50;
+}
+.custom-calendar .not-employed-tile abbr {
+  @apply text-slate-400 dark:text-slate-500;
+}
+
 /* --- Tile Content for Status --- */
 .tile-label {
   @apply text-[9px] font-medium truncate w-full text-center px-0.5 leading-tight;
@@ -339,6 +362,7 @@ table td {
 .custom-calendar .leave-tile .tile-label { @apply text-sky-600 dark:text-sky-300; }
 .custom-calendar .present-tile .tile-label { @apply text-emerald-600 dark:text-emerald-300; }
 .custom-calendar .absent-tile .tile-label { @apply text-red-600 dark:text-red-300; }
+.custom-calendar .not-employed-tile .tile-label { @apply text-slate-400 dark:text-slate-500; }
 
 /* Override tile-label color for active tile */
 .custom-calendar .react-calendar__tile--active .tile-label {

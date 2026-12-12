@@ -8,6 +8,7 @@ import {
   ArrowPathIcon,
   Bars3Icon,
   MagnifyingGlassIcon,
+  QuestionMarkCircleIcon,
 } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import { selectCurrentUser } from './authSlice';
@@ -15,12 +16,35 @@ import { useLogoutMutation } from '../services/apiSlice';
 import { apiSlice } from '../services/apiSlice';
 import { useGetMyNotificationsQuery, useMarkNotificationsAsReadMutation, useDeleteReadNotificationsMutation } from '../services/EmployeApi';
 import ThemeToggle from '../ThemeToggle';
+import HeaderUserManualTour from './HeaderUserManualTour.jsx';
 
-const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
+const AppHeader = ({
+  pageTitle,
+  onMenuClick,
+  setActiveComponent,
+  autoOpenGuide = false,
+  onAutoGuideOpened,
+  onUserGuideOpenChange,
+}) => {
   const user = useSelector(selectCurrentUser);
   const isAuthenticated = !!user?._id;
+  const isAdmin = ['admin', 'super admin', 'super-admin'].includes(
+    `${user?.role || ''}`.toLowerCase()
+  ) || `${user?.dashboardAccess || ''}`.toLowerCase().includes('admin');
+  const isEmployeeUser = !isAdmin
+    && `${user?.dashboardAccess || ''}`.toLowerCase() === 'employee dashboard';
+  const isDashboardPage = pageTitle === 'Dashboard';
+  const isEmployeeDashboard = isEmployeeUser && isDashboardPage;
+  const isEmployeeTasksPage = isEmployeeUser && pageTitle === 'My Tasks';
+  const isEmployeeDailyReportPage = isEmployeeUser && pageTitle === "Today's Progress Report";
+  const isEmployeeReportHistoryPage = isEmployeeUser && pageTitle === 'My Report History';
+  const isEmployeeAttendancePage = isEmployeeUser && pageTitle === 'My Attendance';
+  const isEmployeeAnalyticsPage = isEmployeeUser && pageTitle === 'My Performance Analytics';
+  const isEmployeeHallOfFamePage = isEmployeeUser && pageTitle === 'Hall of Fame';
+  const hasPageGuide = isDashboardPage || isEmployeeTasksPage || isEmployeeDailyReportPage || isEmployeeReportHistoryPage || isEmployeeAttendancePage || isEmployeeAnalyticsPage || isEmployeeHallOfFamePage;
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [tourPageTitle, setTourPageTitle] = useState(null);
   const profileRef = useRef(null);
   const notificationRef = useRef(null);
   const [logout] = useLogoutMutation();
@@ -29,6 +53,19 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
   const { data: notifications = [] } = useGetMyNotificationsQuery(undefined, { pollingInterval: 30000, skip: !isAuthenticated });
   const [markNotificationsAsRead] = useMarkNotificationsAsReadMutation();
   const [deleteReadNotifications] = useDeleteReadNotificationsMutation();
+
+  useEffect(() => {
+    if (!autoOpenGuide || !hasPageGuide) return;
+    setTourPageTitle(pageTitle);
+    onUserGuideOpenChange?.(true);
+    onAutoGuideOpened?.();
+  }, [autoOpenGuide, hasPageGuide, pageTitle, onAutoGuideOpened, onUserGuideOpenChange]);
+
+  const navigateToComponent = component => {
+    setTourPageTitle(null);
+    onUserGuideOpenChange?.(false);
+    setActiveComponent(component);
+  };
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -59,30 +96,30 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
     const message = notification.message?.toLowerCase() || '';
 
     if (notification.type === 'task_approval' && (user.role === 'Admin' || user.role === 'Super Admin' || user.canApproveTask)) {
-      setActiveComponent('task-approvals');
+      navigateToComponent('task-approvals');
       return;
     }
 
     if (notification.type === 'info' && notification.relatedTask) {
-      setActiveComponent('my-tasks');
+      navigateToComponent('my-tasks');
       return;
     }
 
     if (message.includes('announcement')) {
-      setActiveComponent((user.role === 'Admin' || user.role === 'Super Admin') ? 'announcements' : 'dashboard');
+      navigateToComponent((user.role === 'Admin' || user.role === 'Super Admin') ? 'announcements' : 'dashboard');
       return;
     }
 
     if (message.includes('report')) {
       if (user.role === 'Admin' || user.role === 'Super Admin' || user.canViewTeam) {
-        setActiveComponent('team-reports');
+        navigateToComponent('team-reports');
       } else {
-        setActiveComponent('my-history');
+        navigateToComponent('my-history');
       }
       return;
     }
 
-    setActiveComponent((user.role === 'Admin' || user.role === 'Super Admin') ? 'view-tasks' : 'my-tasks');
+    navigateToComponent((user.role === 'Admin' || user.role === 'Super Admin') ? 'view-tasks' : 'my-tasks');
   };
 
   const handleRefresh = () => {
@@ -116,6 +153,21 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
         }
         @media (prefers-reduced-motion: reduce) {
           .notification-bell-ring { animation: none; }
+          .user-manual-button { animation: none; }
+        }
+        @keyframes user-manual-pulse {
+          0%, 100% {
+            transform: scale(1);
+            box-shadow: 0 0 0 0 rgba(142,95,208,0.45), 0 0 0 0 rgba(142,95,208,0.2);
+          }
+          50% {
+            transform: scale(1.12);
+            box-shadow: 0 0 0 7px rgba(142,95,208,0.2), 0 0 18px 5px rgba(142,95,208,0.35);
+          }
+        }
+        .user-manual-button {
+          animation: user-manual-pulse 1.6s ease-in-out infinite;
+          will-change: transform, box-shadow;
         }
       `}</style>
       <div className="mx-auto flex w-full max-w-[1720px] flex-col gap-4 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
@@ -139,13 +191,33 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
         </div>
 
         <div className="flex items-center justify-end gap-2 sm:gap-3">
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                if (hasPageGuide) {
+                  setTourPageTitle(pageTitle);
+                  onUserGuideOpenChange?.(true);
+                } else {
+                  toast('A guide for this page is coming soon.');
+                }
+              }}
+              aria-label="User Manual"
+              title="User Manual"
+              className="user-manual-button inline-flex h-11 w-11 items-center justify-center rounded-full text-white shadow-sm transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-purple-300 focus:ring-offset-2"
+              style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}
+            >
+              <QuestionMarkCircleIcon className="h-6 w-6" />
+            </button>
+          )}
           <ThemeToggle />
           <div className="hidden h-8 w-px bg-slate-200 sm:block" />
-          <button onClick={handleRefresh} className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-slate-300 hover:text-slate-700" title="Refresh Data">
+          <button data-tour="header-refresh" onClick={handleRefresh} className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-slate-300 hover:text-slate-700" title="Refresh Data">
             <ArrowPathIcon className="h-5 w-5" />
           </button>
           <div className="relative">
             <button
+              data-tour="header-notifications"
               onClick={handleBellClick}
               aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
               className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-slate-300 hover:text-slate-700"
@@ -178,7 +250,7 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
           </div>
 
           <div className="relative" ref={profileRef}>
-            <button onClick={() => setIsProfileOpen(!isProfileOpen)} className="inline-flex items-center gap-3 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50">
+            <button data-tour="header-profile" onClick={() => setIsProfileOpen(!isProfileOpen)} className="inline-flex items-center gap-3 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50">
               <div className="relative h-9 w-9 overflow-hidden rounded-full bg-purple-600 text-white shadow-sm">
                 {user?.profilePicture ? (
                   <img
@@ -201,7 +273,7 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
             </button>
             {isProfileOpen && (
               <div className="absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
-                <button onClick={() => { setActiveComponent('profile'); setIsProfileOpen(false); }} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-slate-700 transition hover:bg-slate-50">
+                <button onClick={() => { navigateToComponent('profile'); setIsProfileOpen(false); }} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-slate-700 transition hover:bg-slate-50">
                   <UserCircleIcon className="h-5 w-5 text-slate-500" />
                   My Profile
                 </button>
@@ -215,6 +287,23 @@ const AppHeader = ({ pageTitle, onMenuClick, setActiveComponent }) => {
           </div>
         </div>
       </div>
+      {tourPageTitle === pageTitle && hasPageGuide && (
+        <HeaderUserManualTour
+          isOpen
+          includeHeaderSteps={isDashboardPage}
+          includeEmployeeDashboardSteps={isEmployeeDashboard}
+          includeMyTasksSteps={isEmployeeTasksPage}
+          includeMyDailyReportSteps={isEmployeeDailyReportPage}
+          includeReportHistorySteps={isEmployeeReportHistoryPage}
+          includeAttendanceSteps={isEmployeeAttendancePage}
+          includeAnalyticsSteps={isEmployeeAnalyticsPage}
+          includeHallOfFameSteps={isEmployeeHallOfFamePage}
+          onClose={() => {
+            setTourPageTitle(null);
+            onUserGuideOpenChange?.(false);
+          }}
+        />
+      )}
     </header>
   );
 };

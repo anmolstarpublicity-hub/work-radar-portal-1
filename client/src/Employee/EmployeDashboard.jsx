@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useGetTodaysReportQuery, useUpdateTodaysReportMutation, useGetEmployeesQuery, useGetHolidaysQuery, useGetMyTasksQuery, useGetAllTasksQuery, useGetAllMyReportsQuery, useGetActiveAnnouncementQuery, useGetEmployeeEOMHistoryQuery, useProcessPastDueTasksMutation, useUpdateEmployeeMutation, useCreateMultipleTasksMutation, useUpdateTaskMutation, useGetReportsByEmployeeQuery, useCreateTaskMutation, useUploadScreenshotMutation } from '../services/EmployeApi';
 import { apiSlice, useLogoutMutation } from '../services/apiSlice';
 import toast from 'react-hot-toast';
@@ -163,9 +163,61 @@ export const Dashboard = ({ user, onNavigate }) => {
   const isAuthenticated = !!user?._id;
   const { data: tasks = [], isLoading } = useGetMyTasksQuery(undefined, { pollingInterval: 30000, skip: !isAuthenticated });
   const { data: _announcement } = useGetActiveAnnouncementQuery(undefined, { skip: !isAuthenticated });
+  const {
+    data: todaysReport,
+    isSuccess: isTodaysReportLoaded,
+    isError: isTodaysReportError,
+  } = useGetTodaysReportQuery(user?._id, {
+    pollingInterval: 60000,
+    refetchOnMountOrArgChange: true,
+    skip: !isAuthenticated,
+  });
 
   const [filterType, setFilterType] = useState('week');
   const [dateRange, setDateRange] = useState({ startDate: '', endDate: '' });
+  const [reminderTime, setReminderTime] = useState(() => new Date());
+  const lastReminderHour = useRef(null);
+  const isNormalEmployee = user?.dashboardAccess === 'Employee Dashboard'
+    && !['Admin', 'Super Admin'].includes(user?.role);
+  const hasSubmittedTodaysReport = todaysReport?.status === 'Submitted';
+
+  useEffect(() => {
+    const checkForReportReminder = () => {
+      const now = new Date();
+      setReminderTime(now);
+
+      if (
+        !isNormalEmployee
+        || !isTodaysReportLoaded
+        || isTodaysReportError
+        || hasSubmittedTodaysReport
+        || now.getHours() < 15
+        || now.getHours() >= 21
+      ) {
+        return;
+      }
+
+      const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const reminderHour = `${dateKey}-${now.getHours()}`;
+      if (lastReminderHour.current !== reminderHour) {
+        lastReminderHour.current = reminderHour;
+        toast('Please submit today’s daily report before checkout. Missing it may mark you Absent.', {
+          icon: '⏰',
+          duration: 10000,
+        });
+      }
+    };
+
+    checkForReportReminder();
+    const intervalId = setInterval(checkForReportReminder, 15000);
+    return () => clearInterval(intervalId);
+  }, [
+    hasSubmittedTodaysReport,
+    isNormalEmployee,
+    isTodaysReportError,
+    isTodaysReportLoaded,
+    user?._id,
+  ]);
 
   useEffect(() => {
     const today = new Date();
@@ -252,6 +304,12 @@ export const Dashboard = ({ user, onNavigate }) => {
   };
 
   const { data: myReports = [] } = useGetAllMyReportsQuery(user?._id);
+  const showDailyReportReminder = isNormalEmployee
+    && isTodaysReportLoaded
+    && !isTodaysReportError
+    && !hasSubmittedTodaysReport
+    && reminderTime.getHours() >= 15
+    && reminderTime.getHours() < 21;
 
   // Dynamic Upcoming Deadlines
   const upcomingTasks = useMemo(() => {
@@ -299,8 +357,12 @@ export const Dashboard = ({ user, onNavigate }) => {
     const evaluatedEnd = end > now ? now : end; 
     
     const daysCount = Math.max(0, Math.floor((evaluatedEnd - start) / (1000 * 60 * 60 * 24)) + 1);
+    const employmentStartDate = user?.joiningDate || user?.createdAt;
+    const joiningDate = employmentStartDate ? new Date(employmentStartDate) : null;
+    joiningDate?.setHours(0, 0, 0, 0);
 
     let presentCount = 0;
+    let totalDays = 0;
     
     for (let i = 0; i < daysCount; i++) {
       const d = new Date(start);
@@ -310,45 +372,52 @@ export const Dashboard = ({ user, onNavigate }) => {
       const month = String(d.getMonth() + 1).padStart(2, '0');
       const day = String(d.getDate()).padStart(2, '0');
       const dateStr = `${year}-${month}-${day}`;
+      const isNotEmployed = joiningDate && d < joiningDate;
 
-      // 1. Filter tasks assigned exactly on this day
-      const tasksOnDate = tasks.filter(task => {
-        const taskDate = new Date(task.createdAt);
-        taskDate.setHours(0, 0, 0, 0);
-        return taskDate.getTime() === d.getTime();
-      });
+      let isPresent = false;
+      if (!isNotEmployed) {
+        totalDays++;
 
-      // 2. Condition B: Default is Present if no tasks were assigned
-      let isPresent = true;
+        // 1. Filter tasks assigned exactly on this day
+        const tasksOnDate = tasks.filter(task => {
+          const taskDate = new Date(task.createdAt);
+          taskDate.setHours(0, 0, 0, 0);
+          return taskDate.getTime() === d.getTime();
+        });
 
-      if (tasksOnDate.length > 0) {
-        // Condition A: Absent if any assigned task is incomplete/unreported
-        const hasMissingReports = tasksOnDate.some(t => !['Completed', 'Pending Verification', 'Not Completed'].includes(t.status) && (t.progress || 0) === 0);
-        if (hasMissingReports) {
-          isPresent = false; 
-        }
-      }
-
-      // 3. Fallback: If they successfully submitted a report today
-      const hasSubmittedReport = myReports.some(r => r.reportDate && r.status === 'Submitted' && isSameDay(safeDate(r.reportDate), d));
-      if (hasSubmittedReport) {
+        // 2. Condition B: Default is Present if no tasks were assigned
         isPresent = true;
-      }
 
-      // 4. Manual Override by Admin
-      if (user?.manualAttendanceStatus && user?.manualAttendanceDate === dateStr) {
-        isPresent = user.manualAttendanceStatus === 'Present';
-      }
+        if (tasksOnDate.length > 0) {
+          // Condition A: Absent if any assigned task is incomplete/unreported
+          const hasMissingReports = tasksOnDate.some(t => !['Completed', 'Pending Verification', 'Not Completed'].includes(t.status) && (t.progress || 0) === 0);
+          if (hasMissingReports) {
+            isPresent = false;
+          }
+        }
 
-      if (isPresent) presentCount++;
+        // 3. Fallback: If they successfully submitted a report today
+        const hasSubmittedReport = myReports.some(r => r.reportDate && r.status === 'Submitted' && isSameDay(safeDate(r.reportDate), d));
+        if (hasSubmittedReport) {
+          isPresent = true;
+        }
+
+        // 4. Manual Override by Admin
+        if (user?.manualAttendanceStatus && user?.manualAttendanceDate === dateStr) {
+          isPresent = user.manualAttendanceStatus === 'Present';
+        }
+
+        if (isPresent) presentCount++;
+      }
       
       days.push({
         label: d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' }),
         isPresent,
+        isNotEmployed: Boolean(isNotEmployed),
         isFuture: false // Last 7 days are always past or present
       });
     }
-    return { days, presentCount, totalDays: daysCount };
+    return { days, presentCount, totalDays };
   }, [tasks, myReports, user, dateRange]);
 
   const totalPct = stats.totalTasks > 0;
@@ -381,8 +450,34 @@ export const Dashboard = ({ user, onNavigate }) => {
           <p className="text-base mt-3 text-purple-200">Track Your Tasks, Performance And Daily Progress From One Place</p>
         </div>
         <div className="hidden md:block w-px self-stretch bg-white/20" />
-        <DurationFilter filterType={filterType} setFilterType={setFilterType} dateRange={dateRange} setDateRange={setDateRange} />
+        <div data-tour="employee-duration-filter">
+          <DurationFilter filterType={filterType} setFilterType={setFilterType} dateRange={dateRange} setDateRange={setDateRange} />
+        </div>
       </div>
+
+      {showDailyReportReminder && (
+        <div role="alert" className="daily-report-alert-blink mb-6 flex min-h-32 flex-col gap-5 overflow-hidden rounded-3xl border border-red-700 border-l-4 border-l-red-800 bg-red-600 px-6 py-7 shadow-lg shadow-red-200/50 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-center gap-5">
+            <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-xl border border-white/30 bg-red-700">
+              <ExclamationTriangleIcon className="h-6 w-6 text-white" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-lg font-bold text-white">Please submit today’s daily report</p>
+              <p className="mt-1 text-base text-red-50">
+                Submit before checkout to avoid being marked Absent. We’ll remind you every hour until your report is submitted.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('my-report')}
+            className="inline-flex items-center justify-center gap-1 rounded-2xl bg-white px-5 py-3 text-base font-bold text-red-700 shadow-md shadow-red-900/20 transition hover:bg-red-50"
+          >
+            Submit report
+            <ChevronRightIcon className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4 mb-8">
@@ -415,7 +510,7 @@ export const Dashboard = ({ user, onNavigate }) => {
         </div>
 
         {/* Upcoming Deadlines */}
-        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
+        <div data-tour="employee-upcoming-deadlines" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-base font-bold text-slate-800">Upcoming Deadlines</h3>
             <button onClick={() => onNavigate('my-tasks')} className="text-xs font-bold px-3 py-1 rounded-lg text-white transition" style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}>View All</button>
@@ -447,7 +542,7 @@ export const Dashboard = ({ user, onNavigate }) => {
       {/* Lower Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
         {/* My Active Tasks */}
-        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 flex flex-col">
+        <div data-tour="employee-active-tasks" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 flex flex-col">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-base font-bold text-slate-800">My Active Tasks</h3>
             <button onClick={() => onNavigate('my-tasks')} className="text-xs font-bold px-3 py-1 rounded-lg text-white transition" style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}>View All</button>
@@ -473,10 +568,10 @@ export const Dashboard = ({ user, onNavigate }) => {
         </div>
 
         {/* Recent Activity */}
-        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
+        <div data-tour="employee-recent-activity" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-base font-bold text-slate-800">Recent Activity</h3>
-            <button onClick={() => onNavigate('task-history')} className="text-xs font-bold px-3 py-1 rounded-lg text-white transition" style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}>View All</button>
+            <button onClick={() => onNavigate('my-history')} className="text-xs font-bold px-3 py-1 rounded-lg text-white transition" style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}>View All</button>
           </div>
           <div className="relative border-l-2 border-purple-100 ml-4 space-y-4">
             {stats?.recentActivityLog?.slice(0, 4).map((activity, i) => (
@@ -546,8 +641,9 @@ export const Dashboard = ({ user, onNavigate }) => {
         <div className="flex justify-between items-center w-full overflow-x-auto pb-1 gap-1">
           {attendanceData?.days?.map((day, idx) => (
             <div key={idx} className="flex flex-col items-center gap-1.5 flex-shrink-0">
-              <div className={`h-9 w-9 rounded-full border-2 flex items-center justify-center ${day.isPresent ? 'border-purple-400 bg-purple-50' : day.isFuture ? 'border-slate-200 border-dashed' : 'border-slate-200 border-dashed'}`}>
+              <div className={`h-9 w-9 rounded-full border-2 flex items-center justify-center ${day.isNotEmployed ? 'border-slate-300 bg-slate-100' : day.isPresent ? 'border-purple-400 bg-purple-50' : 'border-slate-200 border-dashed'}`}>
                 {day.isPresent && <CheckCircleIcon className="h-4.5 w-4.5 text-purple-500" />}
+                {day.isNotEmployed && <span className="text-[8px] font-bold text-slate-500">N/A</span>}
               </div>
               <span className="text-[9px] font-bold text-slate-400 uppercase">{day.label}</span>
             </div>
@@ -818,7 +914,7 @@ export const Analytics = ({ user }) => {
     <div className="min-h-full p-6 lg:p-8" style={{ backgroundColor: '#DFCDFE' }}>
 
       {/* ── Header ─────────────────────────────────────────────── */}
-      <div className="mb-2">
+      <div data-tour="analytics-intro" className="mb-2">
         <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">Performance Analytics</h2>
         <div className="h-1 w-12 rounded-full mt-1 mb-3" style={{ background: 'linear-gradient(90deg,#48306A,#8E5FD0)' }} />
         <p className="text-slate-500 text-sm">An Overview Of Task Completion And Progress</p>
@@ -875,7 +971,7 @@ export const Analytics = ({ user }) => {
         )}
 
         {/* Date pickers */}
-        <div className="flex items-center gap-2">
+        <div data-tour="analytics-date-range" className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 bg-white border border-purple-200 rounded-xl px-3 py-2.5 shadow-sm">
             <CalendarIcon className="h-4 w-4 text-purple-400 flex-shrink-0" />
             <input
@@ -897,7 +993,7 @@ export const Analytics = ({ user }) => {
       </div>
 
       {/* ── Stat Cards ──────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div data-tour="analytics-summary" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <AnalyticsStatCard grade="Avg. Completion" count={`${performanceStats.averageCompletion.toFixed(1)}%`} accentColor="#8E5FD0" />
         <AnalyticsStatCard grade="Total Tasks"     count={performanceStats.totalTasks}           accentColor="#3B82F6" />
         <AnalyticsStatCard grade="In Progress"     count={performanceStats.tasksInProgress}       accentColor="#10B981" />
@@ -908,7 +1004,7 @@ export const Analytics = ({ user }) => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-8">
 
         {/* Active Task Status */}
-        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 flex flex-col">
+        <div data-tour="analytics-status-chart" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 flex flex-col">
           <h3 className="text-lg font-extrabold text-slate-800 mb-5">Active Task Status</h3>
           {chartData.length > 0 ? (
             <AnalyticsDonutChart
@@ -929,7 +1025,7 @@ export const Analytics = ({ user }) => {
         </div>
 
         {/* Metric Definitions */}
-        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 flex flex-col">
+        <div data-tour="analytics-metric-definitions" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6 flex flex-col">
           <h3 className="text-lg font-extrabold text-slate-800 mb-5">Metric Definitions</h3>
           <div className="space-y-0 divide-y divide-purple-50">
             {[
@@ -1082,6 +1178,7 @@ export const MyTasks = () => {
           <p className="text-sm text-slate-500 mt-1">Stay on top of your assigned tasks and deadlines</p>
         </div>
         <button
+          data-tour="employee-add-on-task"
           onClick={() => setShowAddTask(true)}
           className="flex items-center gap-2 font-bold py-2.5 px-5 rounded-xl text-white shadow-sm transition text-sm whitespace-nowrap flex-shrink-0"
           style={{ background: 'linear-gradient(135deg,#0f766e,#14b8a6)' }}>
@@ -1108,6 +1205,7 @@ export const MyTasks = () => {
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Task Title <span className="text-red-500">*</span></label>
                 <input
+                  data-tour="employee-add-task-title"
                   type="text"
                   placeholder="What do you need to do?"
                   value={newTask.title}
@@ -1118,6 +1216,7 @@ export const MyTasks = () => {
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Description <span className="font-normal normal-case">(optional)</span></label>
                 <textarea
+                  data-tour="employee-add-task-description"
                   placeholder="Describe the task..."
                   value={newTask.description}
                   onChange={e => setNewTask(p => ({ ...p, description: e.target.value }))}
@@ -1129,6 +1228,7 @@ export const MyTasks = () => {
                 <div>
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Priority</label>
                   <select
+                    data-tour="employee-add-task-priority"
                     value={newTask.priority}
                     onChange={e => setNewTask(p => ({ ...p, priority: e.target.value }))}
                     className="w-full text-sm border border-purple-200 rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-teal-300 outline-none bg-slate-50">
@@ -1140,6 +1240,7 @@ export const MyTasks = () => {
                 <div>
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Due Date <span className="text-red-500">*</span></label>
                   <input
+                    data-tour="employee-add-task-due-date"
                     type="date"
                     value={newTask.dueDate}
                     min={new Date().toISOString().split('T')[0]}
@@ -1154,11 +1255,11 @@ export const MyTasks = () => {
             </div>
             {/* Footer */}
             <div className="px-6 pb-6 flex justify-end gap-3">
-              <button onClick={() => setShowAddTask(false)}
+              <button data-tour="employee-add-task-cancel" onClick={() => setShowAddTask(false)}
                 className="px-4 py-2 text-sm font-semibold text-slate-600 bg-white border border-purple-200 rounded-xl hover:bg-slate-50 transition">
                 Cancel
               </button>
-              <button onClick={handleCreateTask} disabled={isCreating}
+              <button data-tour="employee-add-task-submit" onClick={handleCreateTask} disabled={isCreating}
                 className="flex items-center gap-2 px-5 py-2 text-sm font-bold text-white rounded-xl disabled:opacity-50 transition"
                 style={{ background: 'linear-gradient(135deg,#0f766e,#14b8a6)' }}>
                 {isCreating ? <ArrowPathIcon className="animate-spin h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
@@ -1170,7 +1271,7 @@ export const MyTasks = () => {
       )}
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div data-tour="employee-task-summary" className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         {/* Active Tasks — blue pastel */}
         <div className="flex items-center gap-4 bg-white rounded-2xl border border-blue-100 p-5 shadow-sm">
           <div className="rounded-xl p-2.5 bg-blue-50 flex-shrink-0">
@@ -1205,7 +1306,7 @@ export const MyTasks = () => {
 
       {/* Task Table Card */}
       <div className="bg-white rounded-2xl border border-purple-100 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-purple-50 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div data-tour="employee-task-filters" className="px-6 py-4 border-b border-purple-50 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center bg-purple-50 rounded-xl p-1 gap-1">
             {['All', 'Active', 'Completed'].map(tab => (
               <button key={tab} onClick={() => setActiveTab(tab)}
@@ -1230,7 +1331,7 @@ export const MyTasks = () => {
           </div>
         </div>
 
-        <div className="divide-y divide-purple-50">
+        <div data-tour="employee-task-list" className="divide-y divide-purple-50">
           {tasksToShow.length > 0 ? tasksToShow.map((task, index) => {
             const now = new Date();
             const todayUTCStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -1377,10 +1478,12 @@ export const MyReportHistory = ({ employeeId }) => {
       {/* Header */}
       <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-800 uppercase tracking-wide">My Report History</h1>
+          <h1 data-tour="report-history-intro" className="text-2xl font-extrabold text-slate-800 uppercase tracking-wide">My Report History</h1>
           <p className="text-sm text-slate-500 mt-1">Click on a date card to view tasks for that day</p>
         </div>
-        <DurationFilter filterType={filterType} setFilterType={setFilterType} dateRange={dateRange} setDateRange={setDateRange} variant="theme" />
+        <div data-tour="report-history-filter">
+          <DurationFilter filterType={filterType} setFilterType={setFilterType} dateRange={dateRange} setDateRange={setDateRange} variant="theme" />
+        </div>
       </div>
 
       {/* Report accordion list */}
@@ -1402,6 +1505,7 @@ export const MyReportHistory = ({ employeeId }) => {
 
               {/* ── Date card (always visible, clickable) ── */}
               <button
+                data-tour="report-history-date-card"
                 onClick={() => setExpandedId(isOpen ? null : report._id)}
                 className="w-full flex items-center justify-between px-6 py-4 hover:bg-purple-50/50 transition group"
               >
@@ -1461,7 +1565,7 @@ export const MyReportHistory = ({ employeeId }) => {
                     const sc = task?.status ? (statusConfig[task.status] || statusConfig['Pending']) : null;
 
                     return (
-                      <div key={i} className="bg-white border border-purple-100 rounded-xl overflow-hidden">
+                      <div key={i} data-tour="report-history-task-card" className="bg-white border border-purple-100 rounded-xl overflow-hidden">
                         {/* Task header */}
                         <div className="flex justify-between items-center px-4 py-2.5 bg-purple-50 border-b border-purple-100 gap-2">
                           <p className="font-bold text-slate-800 text-sm truncate">
@@ -1469,19 +1573,20 @@ export const MyReportHistory = ({ employeeId }) => {
                           </p>
                           <div className="flex items-center gap-2 flex-shrink-0">
                             {sc && (
-                              <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${sc.bg} ${sc.text} ${sc.border}`}>
+                              <span data-tour="report-history-task-status" className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${sc.bg} ${sc.text} ${sc.border}`}>
                                 <span className={`h-1.5 w-1.5 rounded-full flex-shrink-0 ${sc.dot}`} />
                                 {sc.label}
                               </span>
                             )}
                             {update.timeSpent !== undefined && update.timeSpent !== '' && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-[10px] font-bold text-orange-700 whitespace-nowrap">
+                              <span data-tour="report-history-task-time" className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-[10px] font-bold text-orange-700 whitespace-nowrap">
                                 <ClockIcon className="h-3 w-3 text-orange-600" aria-hidden="true" />
                                 {update.timeSpent} {Number(update.timeSpent) === 1 ? 'hr' : 'hrs'}
                               </span>
                             )}
                             {task && (
                               <button
+                                data-tour="report-history-task-details"
                                 onClick={() => { setViewingTask(task); setViewingTaskNumber(i + 1); }}
                                 className="text-xs font-bold px-3 py-1 rounded-lg text-white transition"
                                 style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}
@@ -1494,9 +1599,11 @@ export const MyReportHistory = ({ employeeId }) => {
 
                         {/* Description */}
                         {update.note ? (
+                          <div data-tour="report-history-task-description">
                           <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap px-4 py-3">{update.note}</p>
+                          </div>
                         ) : (
-                          <p className="text-xs text-slate-400 italic px-4 py-3">No description submitted for this task.</p>
+                          <p data-tour="report-history-task-description" className="text-xs text-slate-400 italic px-4 py-3">No description submitted for this task.</p>
                         )}
                         {update.link && (
                           <div className="px-4 pb-3">
@@ -1912,7 +2019,7 @@ export const MyDailyReport = ({ employeeId }) => {
       {/* Header */}
       <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-800 uppercase tracking-wide">Today's Progress Report</h1>
+          <h1 data-tour="daily-report-intro" className="text-2xl font-extrabold text-slate-800 uppercase tracking-wide">Today's Progress Report</h1>
           <p className="text-sm text-slate-500 mt-1">
             Select the tasks you worked on today and describe your progress
           </p>
@@ -1926,7 +2033,7 @@ export const MyDailyReport = ({ employeeId }) => {
           <div className="flex items-center gap-3 flex-shrink-0">
             {/* Submit Progress — top right */}
             {!isReadOnly && (
-              <button onClick={handleSubmit} disabled={isUpdating}
+              <button data-tour="daily-report-submit" onClick={handleSubmit} disabled={isUpdating}
                 className="flex items-center gap-2 font-bold py-2.5 px-6 rounded-xl text-white shadow-sm transition text-sm disabled:opacity-60 whitespace-nowrap"
                 style={{ background: 'linear-gradient(135deg,#48306A,#8E5FD0)' }}>
                 {isUpdating ? <ArrowPathIcon className="animate-spin h-4 w-4" /> : <PaperAirplaneIcon className="h-4 w-4" />}
@@ -1938,6 +2045,7 @@ export const MyDailyReport = ({ employeeId }) => {
               const selected = tasksToDisplay.filter(t => selectedTasks.has(t._id));
               setCompletionConfirmTasks(selected.length > 0 ? selected : tasksToDisplay);
             }}
+              data-tour="daily-report-request-completion"
               disabled={requestingTaskId !== null}
               className="flex items-center gap-2 font-bold py-2.5 px-6 rounded-xl text-white shadow-sm transition text-sm disabled:opacity-60 whitespace-nowrap"
               style={{ background: 'linear-gradient(135deg,#059669,#10b981)' }}>
@@ -1985,7 +2093,7 @@ export const MyDailyReport = ({ employeeId }) => {
       })()}
 
       {/* Task Cards */}
-      <div className="space-y-4">
+      <div data-tour="daily-report-task-list" className="space-y-4">
         {tasksToDisplay.map((task, index) => {
           const isSelected = selectedTasks.has(task._id);
           const isReadOnlyTask = isTaskReadOnly(task);
@@ -1999,6 +2107,7 @@ export const MyDailyReport = ({ employeeId }) => {
               {/* Checkbox */}
               {!isReadOnlyTask && (
                 <button
+                  data-tour="daily-report-select-task"
                   onClick={() => toggleTaskSelection(task._id)}
                   className={`mt-0.5 flex-shrink-0 h-5 w-5 rounded-md border-2 flex items-center justify-center transition-colors ${
                     isSelected
@@ -2054,6 +2163,7 @@ export const MyDailyReport = ({ employeeId }) => {
                     )}
                   </div>
                   <textarea
+                    data-tour="daily-report-task-description"
                     placeholder="Describe what you worked on today, progress made, and next steps... (minimum 10 words)"
                     value={taskNotes[task._id] || ''}
                     onChange={(e) => setTaskNotes(prev => ({ ...prev, [task._id]: e.target.value }))}
@@ -2102,6 +2212,7 @@ export const MyDailyReport = ({ employeeId }) => {
                     Time Spent (hours) <span className="text-red-500">*</span>
                   </label>
                   <input
+                    data-tour="daily-report-time-spent"
                     type="number"
                     min="0.01"
                     step="any"
@@ -2232,6 +2343,7 @@ export const MyDailyReport = ({ employeeId }) => {
           <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
             <h3 className="font-bold text-base text-slate-800 mb-3">Additional Notes / Comments</h3>
             <textarea
+              data-tour="daily-report-additional-notes"
               value={reportNote}
               onChange={(e) => setReportNote(e.target.value)}
               disabled={isReadOnly}
@@ -2319,6 +2431,7 @@ export const MyAttendance = ({ employeeId }) => {
     { label: 'Absent',   color: 'bg-red-500' },
     { label: 'Holiday',  color: 'bg-amber-500' },
     { label: 'Leave',    color: 'bg-sky-500' },
+    { label: 'Before Joining', color: 'bg-slate-400' },
     { label: 'Future',   color: 'bg-slate-200' },
   ];
 
@@ -2335,20 +2448,20 @@ export const MyAttendance = ({ employeeId }) => {
 
       {/* Header */}
       <div className="mb-8">
-        <h1 className="text-2xl font-extrabold text-slate-800 uppercase tracking-wide">My Attendance</h1>
+        <h1 data-tour="attendance-intro" className="text-2xl font-extrabold text-slate-800 uppercase tracking-wide">My Attendance</h1>
         <p className="text-sm text-slate-500 mt-1">Review your monthly attendance record</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Calendar */}
-        <div className="lg:col-span-3 bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
+        <div data-tour="attendance-calendar" className="lg:col-span-3 bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
           <AttendanceCalendar employeeId={employeeId} />
         </div>
 
         {/* Sidebar */}
         <div className="space-y-4">
           {/* Legend */}
-          <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-5">
+          <div data-tour="attendance-legend" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-5">
             <h3 className="text-sm font-bold text-slate-800 mb-3">Legend</h3>
             <div className="space-y-2.5">
               {legendItems.map(item => (
@@ -2364,7 +2477,7 @@ export const MyAttendance = ({ employeeId }) => {
           </div>
 
           {/* Upcoming Holidays */}
-          <div className="bg-white rounded-2xl border border-purple-100 shadow-sm p-5">
+          <div data-tour="attendance-holidays" className="bg-white rounded-2xl border border-purple-100 shadow-sm p-5">
             <h3 className="text-sm font-bold text-slate-800 mb-3">Upcoming Holidays</h3>
             <div className="space-y-2">
               {isLoadingHolidays ? (
@@ -2761,6 +2874,8 @@ const EmployeeDashboard = () => {
   const user = useSelector(selectCurrentUser);
   const dispatch = useDispatch();
   const [activeComponent, setActiveComponent] = useState('dashboard');
+  const [pendingGuideComponent, setPendingGuideComponent] = useState(null);
+  const [isUserGuideOpen, setIsUserGuideOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [processPastDueTasks] = useProcessPastDueTasksMutation();
@@ -2786,9 +2901,24 @@ const EmployeeDashboard = () => {
     'my-tasks': 'My Tasks',
     'my-history': 'My Report History',
     analytics: 'My Performance Analytics',
+    'hall-of-fame': 'Hall of Fame',
     profile: 'My Profile',
     'assign-task': 'Assign Task',
   };
+
+  const handleDashboardNavigate = useCallback(component => {
+    if (isUserGuideOpen && (component === 'my-tasks' || component === 'my-history')) {
+      setPendingGuideComponent(component);
+    }
+    setIsUserGuideOpen(false);
+    setActiveComponent(component);
+  }, [isUserGuideOpen]);
+
+  const clearPendingGuide = useCallback(() => setPendingGuideComponent(null), []);
+  const handleSidebarNavigate = useCallback(component => {
+    setIsUserGuideOpen(false);
+    setActiveComponent(component);
+  }, []);
 
   const handleRefresh = () => {
     // Invalidate specific tags to refetch data without a full state reset
@@ -2808,7 +2938,7 @@ const EmployeeDashboard = () => {
   const renderContent = () => {
     switch (activeComponent) {
       case 'dashboard':
-        return <Dashboard user={user} onNavigate={setActiveComponent} />;
+        return <Dashboard user={user} onNavigate={handleDashboardNavigate} />;
       case 'my-report':
         return <MyDailyReport employeeId={user._id} />;
       case 'my-history':
@@ -2826,7 +2956,7 @@ const EmployeeDashboard = () => {
       case 'assign-task':
         return <EmployeeAssignTask />;
       default:
-        return <Dashboard user={user} onNavigate={setActiveComponent} />;
+        return <Dashboard user={user} onNavigate={handleDashboardNavigate} />;
     }
   };
 
@@ -2844,7 +2974,7 @@ const EmployeeDashboard = () => {
       </style>
       <Sidebar 
         activeComponent={activeComponent} 
-        setActiveComponent={setActiveComponent} 
+        setActiveComponent={handleSidebarNavigate}
         sidebarOpen={sidebarOpen} 
         setSidebarOpen={setSidebarOpen} 
         isCollapsed={isSidebarCollapsed} 
@@ -2852,7 +2982,14 @@ const EmployeeDashboard = () => {
       />
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)}></div>}
       <div className="flex flex-1 flex-col overflow-hidden rounded-2xl bg-white shadow-sm">
-        <AppHeader pageTitle={pageTitles[activeComponent]} onMenuClick={() => setSidebarOpen(true)} setActiveComponent={setActiveComponent} />
+        <AppHeader
+          pageTitle={pageTitles[activeComponent]}
+          onMenuClick={() => setSidebarOpen(true)}
+          setActiveComponent={setActiveComponent}
+          autoOpenGuide={pendingGuideComponent === activeComponent}
+          onAutoGuideOpened={clearPendingGuide}
+          onUserGuideOpenChange={setIsUserGuideOpen}
+        />
         <main className="flex-1 overflow-y-auto">
           {renderContent()}
         </main>

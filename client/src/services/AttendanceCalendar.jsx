@@ -349,7 +349,7 @@ const MonthlyPerformanceReport = ({ employee, attendanceData, year, month }) => 
 
   const stats = useMemo(() => {
     const workingDays = attendanceData.filter(d =>
-      d.status !== 'Holiday' && d.status !== 'Future' && d.status !== 'Pending'
+      d.status !== 'Holiday' && d.status !== 'Future' && d.status !== 'Pending' && d.status !== 'Not Employed'
     );
     const presentDays = attendanceData.filter(d => d.status === 'Present').length;
     const totalWorking = workingDays.length || 1;
@@ -567,6 +567,7 @@ const AttendanceCalendar = ({ employeeId, employee }) => {
     { label: 'On Leave', className: 'leave-tile' },
     { label: 'Holiday', className: 'holiday-tile' },
     { label: 'Sunday', className: 'sunday-tile' },
+    { label: 'Before Joining', className: 'not-employed-tile' },
   ];
 
   const getDateStr = (date) => {
@@ -579,7 +580,7 @@ const AttendanceCalendar = ({ employeeId, employee }) => {
     const dateStr = getDateStr(date);
     const status = attendanceMap.get(dateStr);
     if (status && status !== 'Future' && status !== 'Pending') {
-      return <p className="tile-label">{status}</p>;
+      return <p className="tile-label">{status === 'Not Employed' ? 'N/A' : status}</p>;
     }
     return null;
   };
@@ -592,6 +593,7 @@ const AttendanceCalendar = ({ employeeId, employee }) => {
     if (status === 'Absent') return 'absent-tile';
     if (status === 'On Leave') return 'leave-tile';
     if (status === 'Holiday') return 'holiday-tile';
+    if (status === 'Not Employed') return 'not-employed-tile';
     if (date.getUTCDay() === 0) return 'sunday-tile';
     return null;
   };
@@ -630,7 +632,7 @@ const AttendanceCalendar = ({ employeeId, employee }) => {
       >
         <div className="w-full h-full flex items-center justify-center">
           {status && status !== 'Future' && status !== 'Pending' && (
-            <p className="tile-label">{status}</p>
+            <p className="tile-label">{status === 'Not Employed' ? 'N/A' : status}</p>
           )}
         </div>
       </PCStartTooltip>

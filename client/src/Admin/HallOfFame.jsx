@@ -246,7 +246,7 @@ const HallOfFame = () => {
     <div className="min-h-full p-6 lg:p-8" style={{backgroundColor:'#DFCDFE'}}>
 
       {/* Header */}
-      <div className="mb-6 flex items-center gap-3">
+      <div data-tour="hall-of-fame-intro" className="mb-6 flex items-center gap-3">
         <div className="p-2.5 rounded-xl" style={{background:'linear-gradient(135deg,#48306A,#8E5FD0)'}}>
           <BuildingLibraryIcon className="h-6 w-6 text-white"/>
         </div>
@@ -265,7 +265,7 @@ const HallOfFame = () => {
       ) : (
         <>
           {/* Selectors */}
-          <div className="flex items-center gap-3 mb-5">
+          <div data-tour="hall-of-fame-period" className="flex items-center gap-3 mb-5">
             <div className="flex items-center gap-2 bg-white rounded-xl border border-purple-200 shadow-sm px-4 py-2.5">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Month</span>
               <select
@@ -291,7 +291,7 @@ const HallOfFame = () => {
           </div>
 
           {/* Spotlight */}
-          <div className="relative">
+          <div data-tour="hall-of-fame-spotlight" className="relative">
             {selected && currentWinners.length > 0
               ? <WinnerSpotlight winner={currentWinners[0]} month={selected.month} year={selected.year}/>
               : selected && <EmptySpotlight month={selected.month} year={selected.year}/>
