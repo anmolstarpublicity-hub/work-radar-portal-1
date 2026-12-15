@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useGetTodaysReportQuery, useUpdateTodaysReportMutation, useGetEmployeesQuery, useGetHolidaysQuery, useGetMyTasksQuery, useGetAllTasksQuery, useGetAllMyReportsQuery, useGetActiveAnnouncementQuery, useGetEmployeeEOMHistoryQuery, useProcessPastDueTasksMutation, useUpdateEmployeeMutation, useCreateMultipleTasksMutation, useUpdateTaskMutation, useGetReportsByEmployeeQuery, useCreateTaskMutation, useUploadScreenshotMutation } from '../services/EmployeApi';
 import { apiSlice, useLogoutMutation } from '../services/apiSlice';
 import toast from 'react-hot-toast';
-import { ArrowPathIcon, PaperAirplaneIcon, DocumentTextIcon, BriefcaseIcon, CheckCircleIcon, HomeIcon, ChartBarIcon, UserGroupIcon, InformationCircleIcon, CalendarDaysIcon, ClipboardDocumentListIcon, CheckBadgeIcon, ArchiveBoxIcon, TrophyIcon, StarIcon, ShieldCheckIcon, ExclamationTriangleIcon, ClockIcon, CalendarIcon, ChevronDoubleLeftIcon, ChevronDownIcon, ArrowRightOnRectangleIcon, Cog8ToothIcon, ArrowDownTrayIcon, ChevronRightIcon, CameraIcon, TrashIcon, UserIcon, EnvelopeIcon, MapPinIcon, BuildingOfficeIcon, AcademicCapIcon, GlobeAltIcon, PlusIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, PaperAirplaneIcon, BriefcaseIcon, CheckCircleIcon, HomeIcon, ChartBarIcon, UserGroupIcon, InformationCircleIcon, CalendarDaysIcon, ClipboardDocumentListIcon, CheckBadgeIcon, ArchiveBoxIcon, TrophyIcon, StarIcon, ShieldCheckIcon, ExclamationTriangleIcon, ClockIcon, CalendarIcon, ChevronDoubleLeftIcon, ChevronDownIcon, ArrowRightOnRectangleIcon, Cog8ToothIcon, ArrowDownTrayIcon, ChevronRightIcon, CameraIcon, TrashIcon, UserIcon, EnvelopeIcon, MapPinIcon, BuildingOfficeIcon, AcademicCapIcon, GlobeAltIcon, PlusIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { EyeIcon, XMarkIcon, FlagIcon, LinkIcon, CheckCircleIcon as CheckCircleIconSolid } from '@heroicons/react/24/solid';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectCurrentUser, setCredentials, selectCurrentToken } from '../app/authSlice'; // Removed useForgotPasswordMutation as it's not used here
@@ -12,7 +12,6 @@ import TaskApprovals from '../Admin/TaskApprovals';
 import ThemeToggle from '../ThemeToggle.jsx';
 import AssignTask from '../Senior/AssignTask.jsx'; 
 import AnnouncementWidget from '../services/AnnouncementWidget.jsx';
-// removed unused logo imports to satisfy lint
 import ViewTeamTasks from '../Senior/ViewTeamTasks.jsx';
 import { TaskDetailsModal } from '../Admin/TaskOverview.jsx';
 import { TeamReports } from '../Admin/AdminDashboard.jsx';
@@ -20,6 +19,8 @@ import GooglePieChart from '../Admin/GooglePieChart.jsx';
 import GoogleAreaChart from '../Admin/GoogleAreaChart.jsx';
 import AppHeader from '../app/AppHeader.jsx';
 import StatCard from '../shared/StatCard.jsx';
+import volgaInfosysLogo from '../assets/volgainfosys.png';
+import starPublicityLogo from '../assets/starpublicity.png';
 import DurationFilter from '../shared/DurationFilter.jsx';
 import HallOfFame from '../Admin/HallOfFame.jsx';
 import Sidebar from '../shared/Sidebar.jsx';
@@ -163,61 +164,9 @@ export const Dashboard = ({ user, onNavigate }) => {
   const isAuthenticated = !!user?._id;
   const { data: tasks = [], isLoading } = useGetMyTasksQuery(undefined, { pollingInterval: 30000, skip: !isAuthenticated });
   const { data: _announcement } = useGetActiveAnnouncementQuery(undefined, { skip: !isAuthenticated });
-  const {
-    data: todaysReport,
-    isSuccess: isTodaysReportLoaded,
-    isError: isTodaysReportError,
-  } = useGetTodaysReportQuery(user?._id, {
-    pollingInterval: 60000,
-    refetchOnMountOrArgChange: true,
-    skip: !isAuthenticated,
-  });
 
   const [filterType, setFilterType] = useState('week');
   const [dateRange, setDateRange] = useState({ startDate: '', endDate: '' });
-  const [reminderTime, setReminderTime] = useState(() => new Date());
-  const lastReminderHour = useRef(null);
-  const isNormalEmployee = user?.dashboardAccess === 'Employee Dashboard'
-    && !['Admin', 'Super Admin'].includes(user?.role);
-  const hasSubmittedTodaysReport = todaysReport?.status === 'Submitted';
-
-  useEffect(() => {
-    const checkForReportReminder = () => {
-      const now = new Date();
-      setReminderTime(now);
-
-      if (
-        !isNormalEmployee
-        || !isTodaysReportLoaded
-        || isTodaysReportError
-        || hasSubmittedTodaysReport
-        || now.getHours() < 15
-        || now.getHours() >= 21
-      ) {
-        return;
-      }
-
-      const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
-      const reminderHour = `${dateKey}-${now.getHours()}`;
-      if (lastReminderHour.current !== reminderHour) {
-        lastReminderHour.current = reminderHour;
-        toast('Please submit today’s daily report before checkout. Missing it may mark you Absent.', {
-          icon: '⏰',
-          duration: 10000,
-        });
-      }
-    };
-
-    checkForReportReminder();
-    const intervalId = setInterval(checkForReportReminder, 15000);
-    return () => clearInterval(intervalId);
-  }, [
-    hasSubmittedTodaysReport,
-    isNormalEmployee,
-    isTodaysReportError,
-    isTodaysReportLoaded,
-    user?._id,
-  ]);
 
   useEffect(() => {
     const today = new Date();
@@ -304,12 +253,6 @@ export const Dashboard = ({ user, onNavigate }) => {
   };
 
   const { data: myReports = [] } = useGetAllMyReportsQuery(user?._id);
-  const showDailyReportReminder = isNormalEmployee
-    && isTodaysReportLoaded
-    && !isTodaysReportError
-    && !hasSubmittedTodaysReport
-    && reminderTime.getHours() >= 15
-    && reminderTime.getHours() < 21;
 
   // Dynamic Upcoming Deadlines
   const upcomingTasks = useMemo(() => {
@@ -454,30 +397,6 @@ export const Dashboard = ({ user, onNavigate }) => {
           <DurationFilter filterType={filterType} setFilterType={setFilterType} dateRange={dateRange} setDateRange={setDateRange} />
         </div>
       </div>
-
-      {showDailyReportReminder && (
-        <div role="alert" className="daily-report-alert-blink mb-6 flex min-h-32 flex-col gap-5 overflow-hidden rounded-3xl border border-red-700 border-l-4 border-l-red-800 bg-red-600 px-6 py-7 shadow-lg shadow-red-200/50 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-center gap-5">
-            <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-xl border border-white/30 bg-red-700">
-              <ExclamationTriangleIcon className="h-6 w-6 text-white" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-lg font-bold text-white">Please submit today’s daily report</p>
-              <p className="mt-1 text-base text-red-50">
-                Submit before checkout to avoid being marked Absent. We’ll remind you every hour until your report is submitted.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('my-report')}
-            className="inline-flex items-center justify-center gap-1 rounded-2xl bg-white px-5 py-3 text-base font-bold text-red-700 shadow-md shadow-red-900/20 transition hover:bg-red-50"
-          >
-            Submit report
-            <ChevronRightIcon className="h-4 w-4" />
-          </button>
-        </div>
-      )}
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4 mb-8">
@@ -2870,6 +2789,386 @@ export const EmployeeAssignTask = () => {
   );
 };
 
+const DailyReportMascot = ({
+  className = '',
+  isTalking = false,
+  isUrgent = false,
+  isHappy = false,
+  logoSrc = starPublicityLogo,
+}) => (
+  <svg
+    className={`${className} daily-report-character-${isHappy ? 'happy' : isUrgent ? 'urgent' : 'gentle'}${isTalking ? ' daily-report-character-speaking' : ''}`}
+    viewBox="0 0 200 262"
+    role="img"
+    aria-label="Star, the daily report guide"
+  >
+    <defs>
+      <linearGradient id="daily-report-character-skin" x1=".2" y1="0" x2=".8" y2="1">
+        <stop offset="0" stopColor="#f4cca8" />
+        <stop offset="1" stopColor="#d99c74" />
+      </linearGradient>
+      <linearGradient id="daily-report-character-hair" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#5a3c32" />
+        <stop offset=".5" stopColor="#2d1c17" />
+        <stop offset="1" stopColor="#190f0c" />
+      </linearGradient>
+      <linearGradient id="daily-report-character-jacket" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#4d3a9a" />
+        <stop offset="1" stopColor="#291d5e" />
+      </linearGradient>
+      <linearGradient id="daily-report-character-eye" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#fff" />
+        <stop offset="1" stopColor="#e9e3f1" />
+      </linearGradient>
+      <radialGradient id="daily-report-character-iris" cx=".4" cy=".4" r=".7">
+        <stop offset="0" stopColor="#b07a40" />
+        <stop offset=".6" stopColor="#6b4220" />
+        <stop offset="1" stopColor="#2e1a0d" />
+      </radialGradient>
+      <clipPath id="daily-report-character-left-eye">
+        <path d="M67 99Q80 86 93 99Q80 109 67 99Z" />
+      </clipPath>
+      <clipPath id="daily-report-character-right-eye">
+        <path d="M107 99Q120 86 133 99Q120 109 107 99Z" />
+      </clipPath>
+    </defs>
+
+    <g transform="translate(0 5)">
+      <g className="daily-report-character-head-back">
+        <path d="M34 112C26 46 66 10 102 10c40 0 72 36 64 102-2 24 4 46 14 64-26 8-48 2-62-8H84c-14 10-36 16-62 8 10-18 16-40 12-64Z" fill="url(#daily-report-character-hair)" />
+      </g>
+    </g>
+
+    <g className="daily-report-character-body">
+      <rect x="90" y="136" width="20" height="30" rx="10" fill="url(#daily-report-character-skin)" />
+      <path d="M88 157C70 160 52 166 40 176 28 186 24 206 22 262H178c-2-56-6-76-18-86-12-10-30-16-48-19Z" fill="url(#daily-report-character-jacket)" />
+      <path d="M40 176c-12 10-16 30-18 86h30c0-26 2-54 12-72-8-8-16-14-24-14Zm120 0c12 10 16 30 18 86h-30c0-26-2-54-12-72 8-8 16-14 24-14Z" fill="#46349a" />
+      <path d="M64 190c-10 20-12 48-12 72m84-72c10 20 12 48 12 72" fill="none" stroke="#1d1450" strokeOpacity=".65" strokeWidth="2" strokeLinecap="round" />
+      <path d="M44 174c12-8 30-14 44-17m68 17c-12-8-30-14-44-17" fill="none" stroke="#fff" strokeOpacity=".18" strokeWidth="3" strokeLinecap="round" />
+      <path d="M91 156 100 176 109 156Z" fill="#f7f5ff" />
+      <path d="M86 157 64 182 76 200 100 214Z" fill="#3a2b84" stroke="#6a58c0" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M114 157 136 182 124 200 100 214Z" fill="#3a2b84" stroke="#6a58c0" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M84 156 100 198 116 156 108 154 100 174 92 154Z" fill="#f4f1fd" />
+      <g className="daily-report-character-card">
+        <path d="M91 157 97 217M109 157 103 217" stroke="#ec008c" strokeWidth="5" strokeLinecap="round" fill="none" />
+        <rect x="76" y="217" width="48" height="34" rx="6" fill="#fff" stroke="#d9d2ea" strokeWidth="1.5" />
+        <path d="M76 223a6 6 0 0 1 6-6h36a6 6 0 0 1 6 6v3H76Z" fill="#00aeef" />
+        <image href={logoSrc} x="78" y="232" width="18" height="14" preserveAspectRatio="xMidYMid meet" />
+        <text x="99" y="237" textAnchor="start" fontSize="3.2" fontWeight="800" fontFamily="Arial, sans-serif" fill="#3b2a7a">EMPLOYEE</text>
+        <text x="99" y="244" textAnchor="start" fontSize="2.8" fontFamily="Arial, sans-serif" fill="#6a5f85">WORK RADAR</text>
+      </g>
+    </g>
+
+    <g transform="translate(0 5)">
+      <g className="daily-report-character-head">
+      <circle cx="59" cy="106" r="7" fill="#e4a981" />
+      <circle cx="141" cy="106" r="7" fill="#e4a981" />
+      <path d="M58 92C56 62 76 44 100 44s44 18 42 48c-1 20-8 36-20 46-6 5-13 9-22 9s-16-4-22-9C66 128 59 112 58 92Z" fill="url(#daily-report-character-skin)" />
+      <path d="M142 88c0 38-14 60-40 62 14-14 22-36 22-62Z" fill="#b7795a" opacity=".14" />
+      <ellipse cx="94" cy="64" rx="22" ry="10" fill="#fff" opacity=".15" />
+      <circle cx="71" cy="120" r="9" fill="#e8847a" opacity=".25" />
+      <circle cx="129" cy="120" r="9" fill="#e8847a" opacity=".25" />
+      <g className="daily-report-character-eyes">
+        <path d="M67 99Q80 86 93 99Q80 109 67 99Z" fill="url(#daily-report-character-eye)" />
+        <g clipPath="url(#daily-report-character-left-eye)" className="daily-report-character-look">
+          <circle cx="80.5" cy="98.6" r="7" fill="url(#daily-report-character-iris)" />
+          <circle cx="80.5" cy="98.6" r="3.1" fill="#120a08" />
+          <circle cx="83.2" cy="95.8" r="2.1" fill="#fff" />
+          <circle cx="78" cy="101.4" r="1" fill="#fff" opacity=".6" />
+        </g>
+        <path d="M107 99Q120 86 133 99Q120 109 107 99Z" fill="url(#daily-report-character-eye)" />
+        <g clipPath="url(#daily-report-character-right-eye)" className="daily-report-character-look">
+          <circle cx="119.5" cy="98.6" r="7" fill="url(#daily-report-character-iris)" />
+          <circle cx="119.5" cy="98.6" r="3.1" fill="#120a08" />
+          <circle cx="122.2" cy="95.8" r="2.1" fill="#fff" />
+          <circle cx="117" cy="101.4" r="1" fill="#fff" opacity=".6" />
+        </g>
+        <path d="M65.5 99.6Q80 84.4 94.5 99Q80 89.4 65.5 99.6ZM105.5 99Q120 84.4 134.5 99.6Q120 89.4 105.5 99Z" fill="#1e120f" />
+      </g>
+      <path
+        d={isHappy
+          ? 'M69 82Q80 73 93 79M107 79Q120 73 131 82'
+          : isUrgent
+            ? 'M69 86Q80 82 93 76M107 76Q120 82 131 86'
+            : 'M69 84Q79 77 93 80M107 80Q121 77 131 84'}
+        fill="none"
+        stroke="#2e1c16"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <path d="M103 100c3 7 3 12 1 15" fill="none" stroke="#c98e6e" strokeWidth="2" opacity=".55" />
+      <path
+        className="daily-report-mouth-closed"
+        d={isHappy
+          ? 'M87 125Q100 132 113 125Q110 140 100 140Q90 140 87 125Z'
+          : isUrgent
+            ? 'M91 130Q100 121 109 130Q105 134 100 134Q95 134 91 130Z'
+            : 'M89 126Q100 135 111 126Q106 134 100 134Q94 134 89 126Z'}
+        fill="#c56779"
+        stroke="#9e4455"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+      <path className="daily-report-mouth-open" d="M91 126Q100 123 109 126Q108 137 100 138Q92 137 91 126Z" fill="#8a2b3d" />
+      <path d="M90 31C64 34 46 62 52 112 54 90 62 76 74 66 84 58 90 46 90 31Z" fill="url(#daily-report-character-hair)" />
+      <path d="M90 31c28-5 62 15 58 81-2-20-10-36-24-46-16-8-30-18-34-35Z" fill="url(#daily-report-character-hair)" />
+      <path d="M86 36C66 42 56 62 56 92M96 36c20-2 40 12 46 44M70 64Q84 50 88 38m34 24Q108 54 98 42" fill="none" stroke="#9a6e5c" strokeOpacity=".5" strokeWidth="1.6" strokeLinecap="round" />
+      <g className="daily-report-character-lock-left">
+        <path d="M54 106c-8 24-4 50-14 74 18-4 28-18 30-48Z" fill="url(#daily-report-character-hair)" />
+        <path d="M53 114c-5 20-3 42-9 58" fill="none" stroke="#9a6e5c" strokeOpacity=".4" strokeWidth="1.4" strokeLinecap="round" />
+      </g>
+      <g className="daily-report-character-lock-right">
+        <path d="M146 106c8 24 4 50 14 74-18-4-28-18-30-48Z" fill="url(#daily-report-character-hair)" />
+        <path d="M147 114c5 20 3 42 9 58" fill="none" stroke="#9a6e5c" strokeOpacity=".4" strokeWidth="1.4" strokeLinecap="round" />
+      </g>
+      </g>
+    </g>
+  </svg>
+);
+
+const DailyReportReminder = ({ user, onNavigate }) => {
+  const isNormalEmployee = user?.dashboardAccess === 'Employee Dashboard'
+    && !['Admin', 'Super Admin'].includes(user?.role);
+  const {
+    data: todaysReport,
+    isSuccess: isTodaysReportLoaded,
+    isError: isTodaysReportError,
+  } = useGetTodaysReportQuery(user?._id, {
+    pollingInterval: 60000,
+    refetchOnMountOrArgChange: true,
+    skip: !user?._id || !isNormalEmployee,
+  });
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [hasReminderToday, setHasReminderToday] = useState(false);
+  const [isThankYouOpen, setIsThankYouOpen] = useState(false);
+  const lastReminderHour = useRef(null);
+  const hasSubmittedTodaysReport = todaysReport?.status === 'Submitted';
+  const companyLogo = user?.company === 'Volga Infosys' ? volgaInfosysLogo : starPublicityLogo;
+  const firstName = user?.name?.split(' ')[0] || 'there';
+  const isGentleReminder = currentTime.getHours() < 17;
+  const timeGreeting = currentTime.getHours() < 12 ? 'Good morning' : 'Good afternoon';
+  const reminderHeading = isGentleReminder
+    ? `Oh, ${timeGreeting}, ${firstName}!`
+    : `Hey ${firstName}! Your daily report isn’t in yet.`;
+  const reminderIntro = isGentleReminder ? 'I just came to remind you that:' : '';
+  const reminderMessage = isGentleReminder
+    ? 'Before you leave today, please remember to submit your daily report.'
+    : 'Please submit it before checkout so you don’t get marked Absent. I’ll remind you every hour until it’s done!';
+  const thankYouHeading = `Thank you, ${firstName}!`;
+  const thankYouMessage = 'Your daily report has been received. Have a great rest of your day!';
+  const [typedHeading, setTypedHeading] = useState('');
+  const [typedIntro, setTypedIntro] = useState('');
+  const [typedMessage, setTypedMessage] = useState('');
+
+  useEffect(() => {
+    setTypedHeading('');
+    setTypedIntro('');
+    setTypedMessage('');
+    if (!isGuideOpen) return undefined;
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTypedHeading(reminderHeading);
+      setTypedIntro(reminderIntro);
+      setTypedMessage(reminderMessage);
+      return undefined;
+    }
+
+    let typedCharacterCount = 0;
+    const intervalId = setInterval(() => {
+      typedCharacterCount += 1;
+      setTypedHeading(reminderHeading.slice(0, typedCharacterCount));
+      const introCharacterCount = Math.max(0, typedCharacterCount - reminderHeading.length);
+      setTypedIntro(reminderIntro.slice(0, introCharacterCount));
+      setTypedMessage(reminderMessage.slice(
+        0,
+        Math.max(0, introCharacterCount - reminderIntro.length),
+      ));
+
+      if (typedCharacterCount >= reminderHeading.length + reminderIntro.length + reminderMessage.length) {
+        clearInterval(intervalId);
+      }
+    }, 24);
+
+    return () => clearInterval(intervalId);
+  }, [isGuideOpen, reminderHeading, reminderIntro, reminderMessage]);
+
+  useEffect(() => {
+    const checkReminderTime = () => {
+      const now = new Date();
+      setCurrentTime(now);
+
+      if (!isNormalEmployee) {
+        setIsGuideOpen(false);
+        setHasReminderToday(false);
+        setIsThankYouOpen(false);
+        return;
+      }
+
+      if (hasSubmittedTodaysReport) {
+        if (hasReminderToday) setIsThankYouOpen(true);
+        setIsGuideOpen(false);
+        setHasReminderToday(false);
+        return;
+      }
+
+      if (!isTodaysReportLoaded || isTodaysReportError) return;
+
+      if (now.getHours() < 10 || now.getHours() >= 21) {
+        setIsGuideOpen(false);
+        setHasReminderToday(false);
+        return;
+      }
+
+      const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const reminderHour = `${user._id}-${dateKey}-${now.getHours()}`;
+      if (lastReminderHour.current !== reminderHour) {
+        lastReminderHour.current = reminderHour;
+        setHasReminderToday(true);
+        setIsGuideOpen(true);
+      }
+    };
+
+    checkReminderTime();
+    const intervalId = setInterval(checkReminderTime, 15000);
+    return () => clearInterval(intervalId);
+  }, [
+    hasSubmittedTodaysReport,
+    hasReminderToday,
+    isNormalEmployee,
+    isTodaysReportError,
+    isTodaysReportLoaded,
+    user?._id,
+  ]);
+
+  const shouldShowReminder = isNormalEmployee
+    && isTodaysReportLoaded
+    && !isTodaysReportError
+    && !hasSubmittedTodaysReport
+    && currentTime.getHours() >= 10
+    && currentTime.getHours() < 21
+    && hasReminderToday;
+  const shouldShowThankYou = isNormalEmployee
+    && isTodaysReportLoaded
+    && !isTodaysReportError
+    && hasSubmittedTodaysReport
+    && isThankYouOpen;
+
+  if (!shouldShowReminder && !shouldShowThankYou) return null;
+
+  return (
+    <>
+      {((isGuideOpen && shouldShowReminder) || shouldShowThankYou) && (
+        <div className="daily-report-guide-overlay">
+          <div
+            className={`daily-report-guide-backdrop absolute inset-0${!shouldShowThankYou && !isGentleReminder ? ' daily-report-guide-backdrop-urgent' : ''}`}
+            aria-hidden="true"
+          />
+          <div className="daily-report-guide-stage relative z-10 w-full max-w-5xl">
+            <div className="daily-report-guide-character" aria-hidden="true">
+              <DailyReportMascot
+                className="w-full"
+                isTalking={isGuideOpen && shouldShowReminder}
+                isUrgent={!shouldShowThankYou && !isGentleReminder}
+                isHappy={shouldShowThankYou}
+                logoSrc={companyLogo}
+              />
+            </div>
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="daily-report-guide-title"
+              className={`daily-report-guide-panel relative pb-4 pl-28 pr-5 pt-6 text-white sm:pl-44 sm:pr-12${shouldShowThankYou ? ' daily-report-guide-panel-success' : isGentleReminder ? '' : ' daily-report-guide-panel-urgent'}`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (shouldShowThankYou) setIsThankYouOpen(false);
+                  else setIsGuideOpen(false);
+                }}
+                className="absolute right-5 top-4 z-20 rounded-full p-2 text-violet-100 transition hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                aria-label="Close daily report reminder"
+                title="Close reminder"
+              >
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+              <div className="relative z-10">
+                <h2 id="daily-report-guide-title" className="text-xl font-extrabold leading-snug sm:text-2xl">
+                  {shouldShowThankYou ? (
+                    thankYouHeading
+                  ) : (
+                    <>
+                      <span aria-label={reminderHeading}>{typedHeading}</span>
+                      {typedHeading.length < reminderHeading.length && (
+                        <span className="daily-report-typing-cursor" aria-hidden="true" />
+                      )}
+                    </>
+                  )}
+                </h2>
+                {shouldShowThankYou ? (
+                  <p className="mt-2 text-base leading-relaxed text-emerald-100 sm:text-lg">
+                    {thankYouMessage}
+                  </p>
+                ) : reminderIntro && (
+                  <p
+                    className="mt-2 text-base font-semibold leading-relaxed text-violet-100 sm:text-lg"
+                    aria-label={reminderIntro}
+                  >
+                    {typedIntro}
+                    {typedHeading.length === reminderHeading.length && typedIntro.length < reminderIntro.length && (
+                      <span className="daily-report-typing-cursor" aria-hidden="true" />
+                    )}
+                  </p>
+                )}
+                <p
+                  className={`${reminderIntro ? 'mt-1' : 'mt-2'} text-base leading-relaxed text-violet-100 sm:text-lg`}
+                  aria-label={reminderMessage}
+                >
+                  {typedMessage}
+                  {typedHeading.length === reminderHeading.length
+                    && typedIntro.length === reminderIntro.length
+                    && typedMessage.length < reminderMessage.length && (
+                    <span className="daily-report-typing-cursor" aria-hidden="true" />
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (shouldShowThankYou) {
+                      setIsThankYouOpen(false);
+                    } else {
+                      setIsGuideOpen(false);
+                      onNavigate('my-report');
+                    }
+                  }}
+                  className="daily-report-guide-submit mt-4"
+                >
+                  <span className="daily-report-guide-submit-play" aria-hidden="true">
+                    {shouldShowThankYou ? '✓' : '▶'}
+                  </span>
+                  <span>{shouldShowThankYou ? 'Done' : 'Submit Report'}</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+      {!isGuideOpen && !shouldShowThankYou && (
+        <button
+          type="button"
+          onClick={() => setIsGuideOpen(true)}
+          className="daily-report-guide-mascot fixed bottom-5 right-5 z-40 flex h-32 w-28 items-end justify-center rounded-full focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-300"
+          aria-label="Open daily report reminder"
+          title="Open daily report reminder"
+        >
+          <span className="absolute right-0 top-0 flex h-7 min-w-7 items-center justify-center rounded-full bg-rose-600 px-2 text-xs font-extrabold text-white shadow-lg">!</span>
+          <DailyReportMascot className="w-full" isUrgent={!isGentleReminder} logoSrc={companyLogo} />
+        </button>
+      )}
+    </>
+  );
+};
+
 const EmployeeDashboard = () => {
   const user = useSelector(selectCurrentUser);
   const dispatch = useDispatch();
@@ -2994,6 +3293,7 @@ const EmployeeDashboard = () => {
           {renderContent()}
         </main>
       </div>
+      <DailyReportReminder user={user} onNavigate={handleDashboardNavigate} />
     </div>
    );
 };
