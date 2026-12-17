@@ -3053,6 +3053,7 @@ const DailyReportReminder = ({ user, onNavigate }) => {
     && !isTodaysReportError
     && hasSubmittedTodaysReport
     && isThankYouOpen;
+  const absentWordIndex = typedMessage.indexOf('Absent');
 
   if (!shouldShowReminder && !shouldShowThankYou) return null;
 
@@ -3124,7 +3125,15 @@ const DailyReportReminder = ({ user, onNavigate }) => {
                   className={`${reminderIntro ? 'mt-1' : 'mt-2'} text-base leading-relaxed text-violet-100 sm:text-lg`}
                   aria-label={reminderMessage}
                 >
-                  {typedMessage}
+                  {absentWordIndex === -1 ? typedMessage : (
+                    <>
+                      {typedMessage.slice(0, absentWordIndex)}
+                      <strong className="daily-report-absent-highlight">
+                        {typedMessage.slice(absentWordIndex, absentWordIndex + 'Absent'.length)}
+                      </strong>
+                      {typedMessage.slice(absentWordIndex + 'Absent'.length)}
+                    </>
+                  )}
                   {typedHeading.length === reminderHeading.length
                     && typedIntro.length === reminderIntro.length
                     && typedMessage.length < reminderMessage.length && (

@@ -178,6 +178,16 @@ label {
   animation: daily-report-typing-cursor-blink 750ms steps(2, start) infinite;
 }
 
+.daily-report-absent-highlight {
+  color: #ff596f;
+  font-weight: 900;
+  text-decoration: underline;
+  text-decoration-color: #ff526f;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  animation: daily-report-absent-blink 850ms ease-in-out infinite alternate;
+}
+
 .daily-report-guide-submit {
   display: inline-flex;
   align-items: center;
@@ -434,6 +444,17 @@ label {
   to { opacity: 0; }
 }
 
+@keyframes daily-report-absent-blink {
+  from {
+    color: #ff9aa8;
+    text-shadow: 0 0 3px rgba(255, 82, 111, 0.35);
+  }
+  to {
+    color: #ff263f;
+    text-shadow: 0 0 10px rgba(255, 38, 63, 0.8);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .daily-report-guide-overlay,
   .daily-report-guide-backdrop,
@@ -455,6 +476,7 @@ label {
   .daily-report-character-speaking .daily-report-character-head-back,
   .daily-report-guide-submit,
   .daily-report-typing-cursor,
+  .daily-report-absent-highlight,
   .daily-report-character-speaking .daily-report-mouth-closed,
   .daily-report-character-speaking .daily-report-mouth-open {
     animation: none;
